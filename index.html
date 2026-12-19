@@ -6,40 +6,46 @@
 <title>청소년 포인트 보드</title>
 <style>
 :root {
-  --ground: #F6F7F9;
+  --ground: #F3F6FB;
   --card: #FFFFFF;
-  --fill: #F3F4F6;
-  --text: #111214;
-  --quiet: #6B7078;
-  --faint: #9AA0A8;
-  --key: #111214;
+  --fill: #EEF2F8;
+  --text: #1E293B;
+  --quiet: #64748B;
+  --faint: #94A3B8;
+  --key: #3B82F6;
+  --key-hover: #2563EB;
+  --key-soft: #EBF3FF;
   --on-key: #FFFFFF;
-  --green: #15803D;
-  --green-bg: #DCFCE7;
+  --green: #0F9D6E;
+  --green-bg: #E6F8F1;
   --amber: #B45309;
   --amber-bg: #FEF3C7;
-  --red: #B91C1C;
+  --red: #DC2626;
   --red-bg: #FEE2E2;
-  --shadow-sheet: 0 8px 28px rgba(0, 0, 0, 0.14);
+  --shadow-card: 0 2px 14px rgba(30, 41, 59, 0.05);
+  --shadow-sheet: 0 12px 36px rgba(15, 23, 42, 0.16);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ground: #101114;
-    --card: #1B1D22;
+    --ground: #10151E;
+    --card: #19212E;
     --fill: rgba(255, 255, 255, 0.07);
-    --text: #F4F5F7;
-    --quiet: #B6BAC4;
-    --faint: #7E8490;
-    --key: #F4F5F7;
-    --on-key: #111214;
-    --green: #4ADE80;
-    --green-bg: rgba(74, 222, 128, 0.14);
+    --text: #F1F5F9;
+    --quiet: #9FB0C6;
+    --faint: #64748B;
+    --key: #60A5FA;
+    --key-hover: #3B82F6;
+    --key-soft: rgba(96, 165, 250, 0.15);
+    --on-key: #0F172A;
+    --green: #34D399;
+    --green-bg: rgba(52, 211, 153, 0.14);
     --amber: #FBBF24;
     --amber-bg: rgba(251, 191, 36, 0.14);
     --red: #F87171;
     --red-bg: rgba(248, 113, 113, 0.14);
-    --shadow-sheet: 0 12px 36px rgba(0, 0, 0, 0.45);
+    --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.25);
+    --shadow-sheet: 0 16px 40px rgba(0, 0, 0, 0.5);
   }
 }
 
@@ -104,12 +110,13 @@ button, input, select { font: inherit; color: inherit; }
   color: var(--on-key);
 }
 
-/* Card surface (no borders, no shadows) */
+/* Card surface (soft, gentle elevation) */
 .card {
   background: var(--card);
-  border-radius: 20px;
-  padding: 18px;
+  border-radius: 22px;
+  padding: 20px;
   margin-bottom: 12px;
+  box-shadow: var(--shadow-card);
 }
 
 /* Summary card */
@@ -128,10 +135,11 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 .summary-num {
-  font-size: 36px;
-  font-weight: 700;
+  font-size: 38px;
+  font-weight: 800;
   line-height: 1.05;
   letter-spacing: -0.03em;
+  color: var(--key);
 }
 
 .summary-num .unit {
@@ -313,11 +321,15 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 .rank-num {
-  width: 24px;
-  font-size: 14px;
-  font-weight: 600;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  background: var(--fill);
+  font-size: 13px;
+  font-weight: 700;
   color: var(--quiet);
-  text-align: center;
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
 }
 
@@ -352,7 +364,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 .bar-track {
-  height: 4px;
+  height: 6px;
   border-radius: 999px;
   background: var(--fill);
   margin-top: 6px;
@@ -362,7 +374,7 @@ button, input, select { font: inherit; color: inherit; }
 .bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--key);
+  background: linear-gradient(90deg, #60A5FA 0%, var(--key) 100%);
   transition: width 260ms ease-out;
 }
 

@@ -703,6 +703,15 @@
   const KEY_LOGS = "spk_calc_logs_v1";
   const KEY_PRESETS = "spk_calc_presets_v1";
 
+  // 기본 프리셋: 2027년 1월 연사 일정 (예상 도로거리 기준, 실제 도로·통행료는 길찾기로 확인 후 수정 저장)
+  const DEFAULT_PRESETS = [
+    { name: "서울 대림", speaker: "김정균", date: "2027-01-03", dist: 58, toll: 0 },
+    { name: "인천 수어", speaker: "김인범", date: "2027-01-10", dist: 37, toll: 0 },
+    { name: "서울 석관 동부", speaker: "김성범", date: "2027-01-17", dist: 80, toll: 0 },
+    { name: "서울 양재", speaker: "김기만", date: "2027-01-24", dist: 85, toll: 0 },
+    { name: "경기 양주 삼숭", speaker: "이석", date: "2027-01-31", dist: 106, toll: 0 }
+  ];
+
   // 도착지: 김포시청 옆 왕국회관 (경기도 김포시 장릉로 127, 사우동)
   const DEST = {
     name: "김포시 장릉로 127 왕국회관",
@@ -1005,9 +1014,11 @@
       state.tollMode = "round";
       els.distance.value = hit.dist;
       els.toll.value = hit.toll || 0;
+      if (hit.speaker) els.speakerName.value = hit.speaker;
+      if (hit.date) els.visitDate.value = hit.date;
       render();
-      scanStatus.textContent = `저장된 프리셋 적용: 왕복 ${hit.dist}km · 통행료 ${won(hit.toll || 0)}원`;
-      toast("저장된 회중 거리를 불러왔어요");
+      scanStatus.textContent = `프리셋 적용: ${hit.speaker ? hit.speaker + " · " : ""}왕복 약 ${hit.dist}km · 통행료 ${won(hit.toll || 0)}원 (실제 거리·통행료는 길찾기로 확인)`;
+      toast(`${hit.name} 불러왔어요`);
       return;
     }
 
@@ -1043,17 +1054,48 @@
   }
 
   function extractCongregations(rawText) {
+    const results = [];
+    const seen = new Set();
+    const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+    // 1) "31일(일) 이석 경기 양주 삼숭" 같은 일정 앱 형식 인식
+    const schedRe = /(\d{1,2})\s*일\s*\([^)]*\)\s*([가-힣]{2,4})\s+((?:서울|경기|인천|부천|고양|김포|파주|양주|의정부|남양주|구리|하남|성남|용인|수원|안양|광명|시흥|안산|화성|평택|오산|군포|의왕|과천|포천|동두천|연천|가평|양평|이천|여주|광주|안성|강원|충북|충남|전북|전남|경북|경남|부산|대구|대전|울산|세종|제주)[가-힣A-Za-z0-9\s]{1,18})/;
+    for (const line of lines) {
+      const m = line.match(schedRe);
+      if (m) {
+        const place = m[3].replace(/\s+/g, " ").trim();
+        if (place && !seen.has(place)) {
+          seen.add(place);
+          results.push(place);
+        }
+      }
+    }
+
+    // 2) "OO회중 / OO왕국회관" 형식 인식
     const cleaned = rawText.replace(/\s+/g, " ");
     const matches = cleaned.match(/[가-힣A-Za-z0-9]{2,12}\s*(?:회중|왕국회관)/g) || [];
-    const unique = [...new Set(matches.map(s => s.replace(/\s+/g, "").trim()))];
-    return unique.slice(0, 8);
+    for (const s of matches) {
+      const name = s.replace(/\s+/g, "").trim();
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        results.push(name);
+      }
+    }
+    return results.slice(0, 12);
   }
 
   function loadPresets() {
     try {
       const arr = JSON.parse(localStorage.getItem(KEY_PRESETS) || "[]");
-      return Array.isArray(arr) ? arr : [];
-    } catch (_) { return []; }
+      const map = new Map();
+      for (const p of DEFAULT_PRESETS) map.set(p.name, { ...p });
+      if (Array.isArray(arr)) {
+        for (const p of arr) {
+          if (p && p.name) map.set(p.name, p);
+        }
+      }
+      return [...map.values()];
+    } catch (_) { return DEFAULT_PRESETS.map(p => ({ ...p })); }
   }
 
   function savePresets(arr) {

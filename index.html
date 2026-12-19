@@ -742,7 +742,7 @@ button, input, select { font: inherit; color: inherit; }
       <label>인증 사진 (필수)</label>
       <label class="upload-area" for="photoInput">
         <strong id="uploadPrompt">사진 선택 또는 촬영</strong>
-        <small>올리면 본인 포인트 +1p가 자동 반영돼요</small>
+        <small>올리면 본인 포인트 +1p가 자동 반영돼요 · 사진은 관리자만 볼 수 있어요</small>
       </label>
       <input id="photoInput" type="file" accept="image/*" class="hidden" />
       <img id="photoPreview" class="preview-img" alt="선택한 사진 미리보기" />
@@ -1056,8 +1056,11 @@ button, input, select { font: inherit; color: inherit; }
       logs.forEach(log => {
         const el = document.createElement("div");
         el.className = "log-item";
-        const thumb = log.photo
+        const thumb = (log.photo && isAdmin)
           ? `<img class="log-thumb" src="${log.photo}" alt="${escapeHtml(log.name)} 봉사 사진" data-view-log="${escapeHtml(log.id)}" />`
+          : "";
+        const photoTag = (log.photo && !isAdmin)
+          ? `<span class="tag" style="margin-left:6px;background:var(--fill);color:var(--quiet);">사진 제출됨</span>`
           : "";
         const delBtn = isAdmin
           ? `<button class="log-del" type="button" data-del-log="${escapeHtml(log.id)}">삭제 · 점수 되돌리기</button>`
@@ -1066,7 +1069,7 @@ button, input, select { font: inherit; color: inherit; }
           ${thumb}
           <div class="log-body">
             <div class="log-head">
-              <span class="log-title">${escapeHtml(log.name)} · ${escapeHtml(log.reason)}</span>
+              <span class="log-title">${escapeHtml(log.name)} · ${escapeHtml(log.reason)}${photoTag}</span>
               <span class="log-delta ${log.delta < 0 ? "neg" : ""}">${log.delta >= 0 ? "+" : ""}${log.delta}p</span>
             </div>
             <div class="log-meta">${formatTime(log.time)}</div>
@@ -1077,16 +1080,18 @@ button, input, select { font: inherit; color: inherit; }
         logList.appendChild(el);
       });
 
-      logList.querySelectorAll("[data-view-log]").forEach(img => {
-        img.addEventListener("click", () => {
-          const item = logs.find(l => l.id === img.dataset.viewLog);
-          if (!item || !item.photo) return;
-          document.getElementById("lightboxTitle").textContent = `${item.name} · ${item.reason}`;
-          document.getElementById("lightboxImg").src = item.photo;
-          document.getElementById("lightboxMeta").textContent = `${formatTime(item.time)}${item.note ? " · " + item.note : ""}`;
-          openModal("lightboxModal");
+      if (isAdmin) {
+        logList.querySelectorAll("[data-view-log]").forEach(img => {
+          img.addEventListener("click", () => {
+            const item = logs.find(l => l.id === img.dataset.viewLog);
+            if (!item || !item.photo) return;
+            document.getElementById("lightboxTitle").textContent = `${item.name} · ${item.reason}`;
+            document.getElementById("lightboxImg").src = item.photo;
+            document.getElementById("lightboxMeta").textContent = `${formatTime(item.time)}${item.note ? " · " + item.note : ""}`;
+            openModal("lightboxModal");
+          });
         });
-      });
+      }
 
       if (isAdmin) {
         logList.querySelectorAll("[data-del-log]").forEach(btn => {

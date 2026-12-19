@@ -695,11 +695,10 @@ button, input, select { font: inherit; color: inherit; }
   </section>
 
   <div class="admin-strip hidden" id="adminBar">
-    <span class="admin-strip-label">관리자 모드</span>
+    <span class="admin-strip-label" id="adminEmailLabel">관리자 모드</span>
     <div class="admin-strip-actions">
       <button class="mini-btn" id="addStudentBtn" type="button">학생 추가</button>
-      <button class="mini-btn" id="changePinBtn" type="button">비밀번호</button>
-      <button class="mini-btn danger" id="lockNowBtn" type="button">잠그기</button>
+      <button class="mini-btn danger" id="lockNowBtn" type="button">로그아웃</button>
     </div>
   </div>
 
@@ -768,36 +767,24 @@ button, input, select { font: inherit; color: inherit; }
   </div>
 </div>
 
-<!-- 관리자 PIN -->
+<!-- 관리자 Firebase 로그인 -->
 <div class="backdrop" id="pinModal" role="dialog" aria-modal="true" aria-labelledby="pinModalTitle">
   <div class="sheet">
     <div class="sheet-head">
-      <h2 id="pinModalTitle">관리자 비밀번호</h2>
+      <h2 id="pinModalTitle">관리자 로그인</h2>
       <button class="close-btn" type="button" data-close="pinModal" aria-label="닫기">✕</button>
     </div>
-    <p style="margin:0 0 12px;font-size:13px;color:var(--quiet);">점수 수정과 기록 삭제, 인증 사진 확인은 관리자만 할 수 있어요.</p>
+    <p style="margin:0 0 12px;font-size:13px;color:var(--quiet);">점수 수정·삭제와 인증 사진 확인은 관리자 계정 로그인 후에만 서버가 허용해요.</p>
+    <div class="field">
+      <label for="adminEmailInput">관리자 이메일</label>
+      <input class="input" id="adminEmailInput" type="email" autocomplete="username" placeholder="Firebase에 등록한 이메일" />
+    </div>
     <div class="field">
       <label for="pinInput">비밀번호</label>
-      <input class="input" id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="비밀번호 입력" />
+      <input class="input" id="pinInput" type="password" autocomplete="current-password" placeholder="비밀번호 입력" />
     </div>
-    <button class="primary-btn" id="unlockSubmitBtn" type="button">열기</button>
+    <button class="primary-btn" id="unlockSubmitBtn" type="button">로그인</button>
     <button class="secondary-btn" type="button" data-close="pinModal">닫기</button>
-  </div>
-</div>
-
-<!-- 비밀번호 변경 -->
-<div class="backdrop" id="changePinModal" role="dialog" aria-modal="true" aria-labelledby="changePinTitle">
-  <div class="sheet">
-    <div class="sheet-head">
-      <h2 id="changePinTitle">비밀번호 변경</h2>
-      <button class="close-btn" type="button" data-close="changePinModal" aria-label="닫기">✕</button>
-    </div>
-    <div class="field">
-      <label for="newPinInput">새 비밀번호 (4~8자리 숫자)</label>
-      <input class="input" id="newPinInput" type="password" inputmode="numeric" maxlength="8" placeholder="예: 0815" />
-    </div>
-    <button class="primary-btn" id="savePinBtn" type="button">저장</button>
-    <button class="secondary-btn" type="button" data-close="changePinModal">취소</button>
   </div>
 </div>
 
@@ -838,6 +825,8 @@ button, input, select { font: inherit; color: inherit; }
 <script>
 (() => {
   const DB_URL = "https://youth-point-default-rtdb.firebaseio.com";
+  const FIREBASE_API_KEY = "AIzaSyBctjs8D4E2pQmp9nE--dE5NeyMvzoY4Ho";
+  const KEY_AUTH_SESSION = "yp_fb_auth_v1";
 
   const INITIAL_STUDENTS = [
     { id: "taemin",  name: "태민", pts: 0, order: 0 },
@@ -869,14 +858,82 @@ button, input, select { font: inherit; color: inherit; }
   const KEY_IDS = "yp_student_ids";
   const KEY_STU_PREFIX = "yp_s_";
   const KEY_LOGS = "yp_logs_v1";
-  const KEY_PIN = "yp_admin_pin";
   const KEY_MVP = "yp_mvp_ids";
 
   let useRemote = false;
   let isAdmin = false;
   let pendingPhotoData = null;
-  let photoCache = {}; // loaded only when admin is unlocked
-  let adminPinCache = "1031";
+  let photoCache = {}; // loaded only when admin is signed in
+  let authSession = null; // { idToken, refreshToken, email, expiresAt }
+
+  function saveAuthSession(sess) {
+    authSession = sess;
+    try {
+      if (sess) sessionStorage.setItem(KEY_AUTH_SESSION, JSON.stringify(sess));
+      else sessionStorage.removeItem(KEY_AUTH_SESSION);
+    } catch (_) {}
+  }
+
+  function loadAuthSession() {
+    try {
+      const raw = sessionStorage.getItem(KEY_AUTH_SESSION);
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      return (p && p.idToken && p.refreshToken) ? p : null;
+    } catch (_) { return null; }
+  }
+
+  async function refreshAuthIfNeeded() {
+    if (!authSession || !authSession.refreshToken) return null;
+    if (Date.now() < (authSession.expiresAt || 0) - 60000) return authSession.idToken;
+    try {
+      const res = await fetch(`https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(authSession.refreshToken)}`
+      });
+      if (!res.ok) throw new Error("refresh failed");
+      const data = await res.json();
+      saveAuthSession({
+        idToken: data.id_token,
+        refreshToken: data.refresh_token || authSession.refreshToken,
+        email: authSession.email,
+        expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000
+      });
+      return authSession.idToken;
+    } catch (_) {
+      saveAuthSession(null);
+      isAdmin = false;
+      photoCache = {};
+      return null;
+    }
+  }
+
+  async function signInAdmin(email, password) {
+    const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_API_KEY}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, returnSecureToken: true })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.idToken) {
+      const code = data?.error?.message || "";
+      if (code.includes("INVALID_LOGIN_CREDENTIALS") || code.includes("INVALID_PASSWORD") || code.includes("EMAIL_NOT_FOUND")) {
+        throw new Error("이메일 또는 비밀번호가 맞지 않아요.");
+      }
+      if (code.includes("TOO_MANY_ATTEMPTS")) {
+        throw new Error("시도가 너무 많았어요. 잠시 후 다시 해 주세요.");
+      }
+      throw new Error("로그인에 실패했어요. 이메일과 비밀번호를 확인해 주세요.");
+    }
+    saveAuthSession({
+      idToken: data.idToken,
+      refreshToken: data.refreshToken,
+      email: data.email || email,
+      expiresAt: Date.now() + Number(data.expiresIn || 3600) * 1000
+    });
+    isAdmin = true;
+  }
 
   // Local fallback helpers (also used inside Pickle mini-app offline sandbox)
   function loadLocalStudents() {
@@ -922,11 +979,6 @@ button, input, select { font: inherit; color: inherit; }
     } catch (_) {}
   }
 
-  function getPin() {
-    if (useRemote && adminPinCache) return adminPinCache;
-    return localStorage.getItem(KEY_PIN) || "1031";
-  }
-
   function loadLocalMvpIds() {
     try {
       const raw = localStorage.getItem(KEY_MVP);
@@ -940,14 +992,21 @@ button, input, select { font: inherit; color: inherit; }
   let mvpIds = loadLocalMvpIds();
 
   // Remote REST helpers
+  async function authQuery() {
+    const token = await refreshAuthIfNeeded();
+    return token ? `?auth=${encodeURIComponent(token)}` : "";
+  }
+
   async function fbGet(path) {
-    const res = await fetch(`${DB_URL}/${path}.json`, { cache: "no-store" });
+    const q = await authQuery();
+    const res = await fetch(`${DB_URL}/${path}.json${q}`, { cache: "no-store" });
     if (!res.ok) throw new Error("fbGet " + res.status);
     return res.json();
   }
 
   async function fbPut(path, data) {
-    const res = await fetch(`${DB_URL}/${path}.json`, {
+    const q = await authQuery();
+    const res = await fetch(`${DB_URL}/${path}.json${q}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data)
@@ -957,7 +1016,8 @@ button, input, select { font: inherit; color: inherit; }
   }
 
   async function fbPatch(path, data) {
-    const res = await fetch(`${DB_URL}/${path}.json`, {
+    const q = await authQuery();
+    const res = await fetch(`${DB_URL}/${path}.json${q}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data)
@@ -967,17 +1027,17 @@ button, input, select { font: inherit; color: inherit; }
   }
 
   async function fbDelete(path) {
-    const res = await fetch(`${DB_URL}/${path}.json`, { method: "DELETE" });
+    const q = await authQuery();
+    const res = await fetch(`${DB_URL}/${path}.json${q}`, { method: "DELETE" });
     if (!res.ok) throw new Error("fbDelete " + res.status);
   }
 
   async function syncFromRemote() {
     try {
-      const [stuObj, logsObj, mvpObj, pinVal] = await Promise.all([
+      const [stuObj, logsObj, mvpObj] = await Promise.all([
         fbGet("students"),
         fbGet("logs"),
-        fbGet("mvp"),
-        fbGet("config/pin")
+        fbGet("mvp")
       ]);
       useRemote = true;
 
@@ -1001,8 +1061,6 @@ button, input, select { font: inherit; color: inherit; }
       } else {
         mvpIds = [];
       }
-
-      if (pinVal) adminPinCache = String(pinVal);
 
       if (isAdmin) {
         await loadAdminPhotos();
@@ -1073,10 +1131,12 @@ button, input, select { font: inherit; color: inherit; }
     const toggleBtn = document.getElementById("adminToggleBtn");
     const adminBar = document.getElementById("adminBar");
     const adminLabel = document.getElementById("adminBtnLabel");
+    const adminEmailLabel = document.getElementById("adminEmailLabel");
     if (isAdmin) {
       toggleBtn.classList.add("active");
       adminBar.classList.remove("hidden");
       adminLabel.textContent = "관리 중";
+      if (adminEmailLabel) adminEmailLabel.textContent = authSession?.email ? `관리자 · ${authSession.email}` : "관리자 모드";
     } else {
       toggleBtn.classList.remove("active");
       adminBar.classList.add("hidden");
@@ -1249,7 +1309,9 @@ button, input, select { font: inherit; color: inherit; }
     if (useRemote) {
       try {
         const ops = [
-          fbPatch(`students/${stu.id}`, { pts: newPts }),
+          byAdmin
+            ? fbPatch(`students/${stu.id}`, { pts: newPts })
+            : fbPut(`students/${stu.id}/pts`, newPts),
           fbPut(`logs/${logId}`, logEntry)
         ];
         if (photo) {
@@ -1258,7 +1320,7 @@ button, input, select { font: inherit; color: inherit; }
         await Promise.all(ops);
         if (photo && isAdmin) photoCache[logId] = photo;
       } catch (_) {
-        toast("저장에 실패했어요. 인터넷 연결을 확인해 주세요.");
+        toast("저장에 실패했어요. 다시 시도해 주세요.");
         return;
       }
     }
@@ -1341,60 +1403,54 @@ button, input, select { font: inherit; color: inherit; }
     closeModal("photoModal");
   });
 
+  function signOutAdmin() {
+    isAdmin = false;
+    photoCache = {};
+    saveAuthSession(null);
+    render();
+    toast("로그아웃했어요");
+  }
+
   document.getElementById("adminToggleBtn").addEventListener("click", () => {
     if (isAdmin) {
-      isAdmin = false;
-      photoCache = {};
-      render();
-      toast("잠갔어요");
+      signOutAdmin();
     } else {
       document.getElementById("pinInput").value = "";
       openModal("pinModal");
-      setTimeout(() => document.getElementById("pinInput").focus(), 100);
+      setTimeout(() => {
+        const em = document.getElementById("adminEmailInput");
+        if (em && !em.value) em.focus();
+        else document.getElementById("pinInput").focus();
+      }, 100);
     }
   });
 
-  document.getElementById("lockNowBtn").addEventListener("click", () => {
-    isAdmin = false;
-    photoCache = {};
-    render();
-    toast("잠갔어요");
-  });
+  document.getElementById("lockNowBtn").addEventListener("click", signOutAdmin);
 
   async function tryUnlock() {
-    if (document.getElementById("pinInput").value.trim() === getPin()) {
-      isAdmin = true;
+    const email = document.getElementById("adminEmailInput").value.trim();
+    const pass = document.getElementById("pinInput").value;
+    if (!email || !pass) { toast("이메일과 비밀번호를 모두 입력해 주세요"); return; }
+    const btn = document.getElementById("unlockSubmitBtn");
+    btn.disabled = true;
+    btn.textContent = "확인 중...";
+    try {
+      await signInAdmin(email, pass);
       closeModal("pinModal");
-      if (useRemote) {
-        toast("인증 사진 불러오는 중...");
-        await loadAdminPhotos();
-      }
+      toast("인증 사진 불러오는 중...");
+      await loadAdminPhotos();
       render();
-      toast("관리자 모드 열림");
-    } else {
-      toast("비밀번호가 맞지 않아요");
+      toast("관리자 로그인 완료");
+    } catch (err) {
+      toast(err.message || "로그인에 실패했어요");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "로그인";
     }
   }
   document.getElementById("unlockSubmitBtn").addEventListener("click", tryUnlock);
   document.getElementById("pinInput").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
-
-  document.getElementById("changePinBtn").addEventListener("click", () => {
-    document.getElementById("newPinInput").value = "";
-    openModal("changePinModal");
-  });
-  document.getElementById("savePinBtn").addEventListener("click", async () => {
-    const val = document.getElementById("newPinInput").value.trim();
-    if (!/^\d{4,8}$/.test(val)) { toast("4~8자리 숫자로 입력해 주세요"); return; }
-    if (useRemote) {
-      try {
-        await fbPut("config/pin", val);
-        adminPinCache = val;
-      } catch (_) { toast("변경하지 못했어요"); return; }
-    }
-    localStorage.setItem(KEY_PIN, val);
-    closeModal("changePinModal");
-    toast("비밀번호를 바꿨어요");
-  });
+  document.getElementById("adminEmailInput").addEventListener("keydown", e => { if (e.key === "Enter") document.getElementById("pinInput").focus(); });
 
   document.getElementById("addStudentBtn").addEventListener("click", () => {
     document.getElementById("newStudentName").value = "";
@@ -1418,6 +1474,8 @@ button, input, select { font: inherit; color: inherit; }
     toast(`${name} 학생을 추가했어요`);
   });
 
+  const savedAuth = loadAuthSession();
+  if (savedAuth) { authSession = savedAuth; isAdmin = true; }
   render();
   syncFromRemote();
   setInterval(() => {

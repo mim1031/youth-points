@@ -767,23 +767,19 @@ button, input, select { font: inherit; color: inherit; }
   </div>
 </div>
 
-<!-- 관리자 Firebase 로그인 -->
+<!-- 관리자 Firebase 로그인 (비밀번호 전용) -->
 <div class="backdrop" id="pinModal" role="dialog" aria-modal="true" aria-labelledby="pinModalTitle">
   <div class="sheet">
     <div class="sheet-head">
-      <h2 id="pinModalTitle">관리자 로그인</h2>
+      <h2 id="pinModalTitle">관리자 비밀번호</h2>
       <button class="close-btn" type="button" data-close="pinModal" aria-label="닫기">✕</button>
     </div>
-    <p style="margin:0 0 12px;font-size:13px;color:var(--quiet);">점수 수정·삭제와 인증 사진 확인은 관리자 계정 로그인 후에만 서버가 허용해요.</p>
-    <div class="field">
-      <label for="adminEmailInput">관리자 이메일</label>
-      <input class="input" id="adminEmailInput" type="email" autocomplete="username" placeholder="Firebase에 등록한 이메일" />
-    </div>
+    <p style="margin:0 0 12px;font-size:13px;color:var(--quiet);">점수 수정·삭제와 인증 사진 확인은 관리자 비밀번호로 로그인 후에만 서버가 허용해요.</p>
     <div class="field">
       <label for="pinInput">비밀번호</label>
-      <input class="input" id="pinInput" type="password" autocomplete="current-password" placeholder="비밀번호 입력" />
+      <input class="input" id="pinInput" type="password" autocomplete="current-password" placeholder="관리자 비밀번호 입력" />
     </div>
-    <button class="primary-btn" id="unlockSubmitBtn" type="button">로그인</button>
+    <button class="primary-btn" id="unlockSubmitBtn" type="button">열기</button>
     <button class="secondary-btn" type="button" data-close="pinModal">닫기</button>
   </div>
 </div>
@@ -826,6 +822,7 @@ button, input, select { font: inherit; color: inherit; }
 (() => {
   const DB_URL = "https://youth-point-default-rtdb.firebaseio.com";
   const FIREBASE_API_KEY = "AIzaSyBctjs8D4E2pQmp9nE--dE5NeyMvzoY4Ho";
+  const ADMIN_EMAIL = "admin@youth.app";
   const KEY_AUTH_SESSION = "yp_fb_auth_v1";
 
   const INITIAL_STUDENTS = [
@@ -1136,7 +1133,7 @@ button, input, select { font: inherit; color: inherit; }
       toggleBtn.classList.add("active");
       adminBar.classList.remove("hidden");
       adminLabel.textContent = "관리 중";
-      if (adminEmailLabel) adminEmailLabel.textContent = authSession?.email ? `관리자 · ${authSession.email}` : "관리자 모드";
+      if (adminEmailLabel) adminEmailLabel.textContent = "관리자 모드";
     } else {
       toggleBtn.classList.remove("active");
       adminBar.classList.add("hidden");
@@ -1417,40 +1414,34 @@ button, input, select { font: inherit; color: inherit; }
     } else {
       document.getElementById("pinInput").value = "";
       openModal("pinModal");
-      setTimeout(() => {
-        const em = document.getElementById("adminEmailInput");
-        if (em && !em.value) em.focus();
-        else document.getElementById("pinInput").focus();
-      }, 100);
+      setTimeout(() => document.getElementById("pinInput").focus(), 100);
     }
   });
 
   document.getElementById("lockNowBtn").addEventListener("click", signOutAdmin);
 
   async function tryUnlock() {
-    const email = document.getElementById("adminEmailInput").value.trim();
     const pass = document.getElementById("pinInput").value;
-    if (!email || !pass) { toast("이메일과 비밀번호를 모두 입력해 주세요"); return; }
+    if (!pass) { toast("비밀번호를 입력해 주세요"); return; }
     const btn = document.getElementById("unlockSubmitBtn");
     btn.disabled = true;
     btn.textContent = "확인 중...";
     try {
-      await signInAdmin(email, pass);
+      await signInAdmin(ADMIN_EMAIL, pass);
       closeModal("pinModal");
       toast("인증 사진 불러오는 중...");
       await loadAdminPhotos();
       render();
-      toast("관리자 로그인 완료");
+      toast("관리자 모드 열림");
     } catch (err) {
-      toast(err.message || "로그인에 실패했어요");
+      toast(err.message || "비밀번호가 맞지 않아요");
     } finally {
       btn.disabled = false;
-      btn.textContent = "로그인";
+      btn.textContent = "열기";
     }
   }
   document.getElementById("unlockSubmitBtn").addEventListener("click", tryUnlock);
   document.getElementById("pinInput").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
-  document.getElementById("adminEmailInput").addEventListener("keydown", e => { if (e.key === "Enter") document.getElementById("pinInput").focus(); });
 
   document.getElementById("addStudentBtn").addEventListener("click", () => {
     document.getElementById("newStudentName").value = "";

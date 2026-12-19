@@ -775,7 +775,7 @@ button, input, select { font: inherit; color: inherit; }
       <h2 id="pinModalTitle">관리자 비밀번호</h2>
       <button class="close-btn" type="button" data-close="pinModal" aria-label="닫기">✕</button>
     </div>
-    <p style="margin:0 0 12px;font-size:13px;color:var(--quiet);">점수 수정과 기록 삭제는 관리자만 할 수 있어요. 초기 비밀번호는 <strong>1234</strong>예요.</p>
+    <p style="margin:0 0 12px;font-size:13px;color:var(--quiet);">점수 수정과 기록 삭제, 인증 사진 확인은 관리자만 할 수 있어요.</p>
     <div class="field">
       <label for="pinInput">비밀번호</label>
       <input class="input" id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="비밀번호 입력" />
@@ -837,21 +837,23 @@ button, input, select { font: inherit; color: inherit; }
 
 <script>
 (() => {
+  const DB_URL = "https://youth-point-default-rtdb.firebaseio.com";
+
   const INITIAL_STUDENTS = [
-    { id: "taemin", name: "태민", pts: 0 },
-    { id: "harin", name: "하린", pts: 2 },
-    { id: "hwanhee", name: "환희", pts: 8 },
-    { id: "geonhee", name: "건희", pts: 6 },
-    { id: "yunseul", name: "윤슬", pts: 2 },
-    { id: "bodam", name: "보담", pts: 8 },
-    { id: "yeji", name: "예지", pts: 4 },
-    { id: "yeseul", name: "예슬", pts: 8 },
-    { id: "geonho", name: "건호", pts: 7 },
-    { id: "juwon", name: "주원", pts: 7 },
-    { id: "haewon", name: "해원", pts: 8 },
-    { id: "taesu", name: "태수", pts: 4 },
-    { id: "yunsu", name: "윤수", pts: 5 },
-    { id: "ijun", name: "이준", pts: 3 }
+    { id: "taemin",  name: "태민", pts: 0, order: 0 },
+    { id: "harin",   name: "하린", pts: 2, order: 1 },
+    { id: "hwanhee", name: "환희", pts: 8, order: 2 },
+    { id: "geonhee", name: "건희", pts: 6, order: 3 },
+    { id: "yunseul", name: "윤슬", pts: 2, order: 4 },
+    { id: "bodam",   name: "보담", pts: 8, order: 5 },
+    { id: "yeji",    name: "예지", pts: 4, order: 6 },
+    { id: "yeseul",  name: "예슬", pts: 8, order: 7 },
+    { id: "geonho",  name: "건호", pts: 7, order: 8 },
+    { id: "juwon",   name: "주원", pts: 7, order: 9 },
+    { id: "haewon",  name: "해원", pts: 8, order: 10 },
+    { id: "taesu",   name: "태수", pts: 4, order: 11 },
+    { id: "yunsu",   name: "윤수", pts: 5, order: 12 },
+    { id: "ijun",    name: "이준", pts: 3, order: 13 }
   ];
 
   const ACTIONS = [
@@ -870,49 +872,43 @@ button, input, select { font: inherit; color: inherit; }
   const KEY_PIN = "yp_admin_pin";
   const KEY_MVP = "yp_mvp_ids";
 
+  let useRemote = false;
   let isAdmin = false;
   let pendingPhotoData = null;
+  let photoCache = {}; // loaded only when admin is unlocked
+  let adminPinCache = "1031";
 
-  function loadStudents() {
+  // Local fallback helpers (also used inside Pickle mini-app offline sandbox)
+  function loadLocalStudents() {
     const map = new Map();
-    // Always seed all 14 initial students first so none ever disappear
-    for (const s of INITIAL_STUDENTS) {
-      map.set(s.id, { ...s });
-    }
+    for (const s of INITIAL_STUDENTS) map.set(s.id, { ...s });
     let ids = [];
     try {
       const raw = localStorage.getItem(KEY_IDS);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) ids = parsed;
-      }
+      if (raw) { const p = JSON.parse(raw); if (Array.isArray(p)) ids = p; }
     } catch (_) {}
-
     const allIds = [...new Set([...INITIAL_STUDENTS.map(s => s.id), ...ids])];
     for (const id of allIds) {
       try {
         const raw = localStorage.getItem(KEY_STU_PREFIX + id);
         if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.id) map.set(parsed.id, parsed);
+          const p = JSON.parse(raw);
+          if (p && p.id) map.set(p.id, { order: map.has(p.id) ? map.get(p.id).order : 999, ...p });
         }
       } catch (_) {}
     }
-    return [...map.values()];
+    return [...map.values()].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   }
 
-  function saveStudent(student) {
-    localStorage.setItem(KEY_STU_PREFIX + student.id, JSON.stringify(student));
-    const isInitial = INITIAL_STUDENTS.some(s => s.id === student.id);
-    if (!isInitial) {
-      const customIds = students
-        .filter(s => !INITIAL_STUDENTS.some(i => i.id === s.id))
-        .map(s => s.id);
+  function saveLocalStudent(student) {
+    try {
+      localStorage.setItem(KEY_STU_PREFIX + student.id, JSON.stringify(student));
+      const customIds = students.filter(s => !INITIAL_STUDENTS.some(i => i.id === s.id)).map(s => s.id);
       localStorage.setItem(KEY_IDS, JSON.stringify([...new Set([...INITIAL_STUDENTS.map(s => s.id), ...customIds])]));
-    }
+    } catch (_) {}
   }
 
-  function loadLogs() {
+  function loadLocalLogs() {
     try {
       const raw = localStorage.getItem(KEY_LOGS);
       const arr = raw ? JSON.parse(raw) : [];
@@ -920,19 +916,18 @@ button, input, select { font: inherit; color: inherit; }
     } catch (_) { return []; }
   }
 
-  function saveLogs() {
+  function saveLocalLogs() {
     try {
       localStorage.setItem(KEY_LOGS, JSON.stringify(logs.slice(0, 60)));
-    } catch (_) {
-      logs = logs.slice(0, 25).map((l, i) => (i >= 15 ? { ...l, photo: null } : l));
-      localStorage.setItem(KEY_LOGS, JSON.stringify(logs));
-      toast("오래된 사진 일부는 저장공간 때문에 정리됐어요");
-    }
+    } catch (_) {}
   }
 
-  function getPin() { return localStorage.getItem(KEY_PIN) || "1234"; }
+  function getPin() {
+    if (useRemote && adminPinCache) return adminPinCache;
+    return localStorage.getItem(KEY_PIN) || "1031";
+  }
 
-  function loadMvpIds() {
+  function loadLocalMvpIds() {
     try {
       const raw = localStorage.getItem(KEY_MVP);
       const arr = raw ? JSON.parse(raw) : [];
@@ -940,11 +935,91 @@ button, input, select { font: inherit; color: inherit; }
     } catch (_) { return []; }
   }
 
-  function saveMvpIds() { localStorage.setItem(KEY_MVP, JSON.stringify(mvpIds)); }
+  let students = loadLocalStudents();
+  let logs = loadLocalLogs();
+  let mvpIds = loadLocalMvpIds();
 
-  let students = loadStudents();
-  let logs = loadLogs();
-  let mvpIds = loadMvpIds();
+  // Remote REST helpers
+  async function fbGet(path) {
+    const res = await fetch(`${DB_URL}/${path}.json`, { cache: "no-store" });
+    if (!res.ok) throw new Error("fbGet " + res.status);
+    return res.json();
+  }
+
+  async function fbPut(path, data) {
+    const res = await fetch(`${DB_URL}/${path}.json`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+    if (!res.ok) throw new Error("fbPut " + res.status);
+    return res.json();
+  }
+
+  async function fbPatch(path, data) {
+    const res = await fetch(`${DB_URL}/${path}.json`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+    if (!res.ok) throw new Error("fbPatch " + res.status);
+    return res.json();
+  }
+
+  async function fbDelete(path) {
+    const res = await fetch(`${DB_URL}/${path}.json`, { method: "DELETE" });
+    if (!res.ok) throw new Error("fbDelete " + res.status);
+  }
+
+  async function syncFromRemote() {
+    try {
+      const [stuObj, logsObj, mvpObj, pinVal] = await Promise.all([
+        fbGet("students"),
+        fbGet("logs"),
+        fbGet("mvp"),
+        fbGet("config/pin")
+      ]);
+      useRemote = true;
+
+      if (stuObj && typeof stuObj === "object") {
+        const list = Object.values(stuObj).filter(Boolean);
+        list.sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+        if (list.length) students = list;
+      }
+
+      if (logsObj && typeof logsObj === "object") {
+        logs = Object.values(logsObj)
+          .filter(Boolean)
+          .sort((a, b) => String(b.time || "").localeCompare(String(a.time || "")))
+          .slice(0, 100);
+      } else {
+        logs = [];
+      }
+
+      if (mvpObj && typeof mvpObj === "object") {
+        mvpIds = Object.keys(mvpObj).filter(k => mvpObj[k]);
+      } else {
+        mvpIds = [];
+      }
+
+      if (pinVal) adminPinCache = String(pinVal);
+
+      if (isAdmin) {
+        await loadAdminPhotos();
+      }
+      render();
+    } catch (_) {
+      // Offline or inside sandboxed mini-app: keep local data smoothly
+    }
+  }
+
+  async function loadAdminPhotos() {
+    if (!useRemote || !isAdmin) return;
+    try {
+      const photosObj = await fbGet("photos");
+      photoCache = (photosObj && typeof photosObj === "object") ? photosObj : {};
+    } catch (_) {}
+  }
 
   let toastTimer = null;
   function toast(msg) {
@@ -977,17 +1052,22 @@ button, input, select { font: inherit; color: inherit; }
       .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
+  function getLogPhoto(log) {
+    if (useRemote) return photoCache[log.id] || null;
+    return log.photo || null;
+  }
+
   function render() {
-    const ordered = [...students];
-    const total = students.reduce((sum, s) => sum + (Number(s.pts) || 0), 0);
+    const ordered = [...students].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+    const total = ordered.reduce((sum, s) => sum + (Number(s.pts) || 0), 0);
     const maxPts = Math.max(1, ...ordered.map(s => s.pts));
-    const photos = logs.filter(l => l.photo).length;
+    const photoCount = logs.filter(l => l.hasPhoto || l.photo).length;
 
     document.getElementById("totalPts").textContent = total.toLocaleString("ko-KR");
-    document.getElementById("memberCount").textContent = students.length;
-    document.getElementById("photoCount").textContent = photos;
+    document.getElementById("memberCount").textContent = ordered.length;
+    document.getElementById("photoCount").textContent = photoCount;
 
-    const mvpNames = students.filter(s => mvpIds.includes(s.id)).map(s => s.name);
+    const mvpNames = ordered.filter(s => mvpIds.includes(s.id)).map(s => s.name);
     document.getElementById("mvpSummary").textContent = mvpNames.length ? `MVP ${mvpNames.join("·")}` : "2달마다 MVP 선정";
 
     const toggleBtn = document.getElementById("adminToggleBtn");
@@ -1044,11 +1124,21 @@ button, input, select { font: inherit; color: inherit; }
         });
       });
       list.querySelectorAll("[data-mvp]").forEach(btn => {
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", async () => {
           const id = btn.dataset.mvp;
-          if (mvpIds.includes(id)) { mvpIds = mvpIds.filter(x => x !== id); toast("MVP를 해제했어요"); }
-          else { mvpIds.push(id); toast("MVP로 지정했어요"); }
-          saveMvpIds();
+          const willAdd = !mvpIds.includes(id);
+          if (willAdd) mvpIds.push(id);
+          else mvpIds = mvpIds.filter(x => x !== id);
+
+          if (useRemote) {
+            try {
+              if (willAdd) await fbPut(`mvp/${id}`, true);
+              else await fbDelete(`mvp/${id}`);
+            } catch (_) { toast("저장하지 못했어요"); return; }
+          } else {
+            localStorage.setItem(KEY_MVP, JSON.stringify(mvpIds));
+          }
+          toast(willAdd ? "MVP로 지정했어요" : "MVP를 해제했어요");
           render();
         });
       });
@@ -1056,8 +1146,8 @@ button, input, select { font: inherit; color: inherit; }
 
     const sel = document.getElementById("photoStudent");
     const prevVal = sel.value;
-    sel.innerHTML = students.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${s.pts}p)</option>`).join("");
-    if (prevVal && students.some(s => s.id === prevVal)) sel.value = prevVal;
+    sel.innerHTML = ordered.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${s.pts}p)</option>`).join("");
+    if (prevVal && ordered.some(s => s.id === prevVal)) sel.value = prevVal;
 
     const logList = document.getElementById("logList");
     document.getElementById("logCountLabel").textContent = `${logs.length}건`;
@@ -1068,10 +1158,12 @@ button, input, select { font: inherit; color: inherit; }
       logs.forEach(log => {
         const el = document.createElement("div");
         el.className = "log-item";
-        const thumb = (log.photo && isAdmin)
-          ? `<img class="log-thumb" src="${log.photo}" alt="${escapeHtml(log.name)} 봉사 사진" data-view-log="${escapeHtml(log.id)}" />`
+        const hasPhoto = !!(log.hasPhoto || log.photo);
+        const photoSrc = isAdmin && hasPhoto ? getLogPhoto(log) : null;
+        const thumb = photoSrc
+          ? `<img class="log-thumb" src="${photoSrc}" alt="${escapeHtml(log.name)} 봉사 사진" data-view-log="${escapeHtml(log.id)}" />`
           : "";
-        const photoTag = (log.photo && !isAdmin)
+        const photoTag = (hasPhoto && !isAdmin)
           ? `<span class="tag" style="margin-left:6px;background:var(--fill);color:var(--quiet);">사진 제출됨</span>`
           : "";
         const delBtn = isAdmin
@@ -1096,25 +1188,39 @@ button, input, select { font: inherit; color: inherit; }
         logList.querySelectorAll("[data-view-log]").forEach(img => {
           img.addEventListener("click", () => {
             const item = logs.find(l => l.id === img.dataset.viewLog);
-            if (!item || !item.photo) return;
+            if (!item) return;
+            const src = getLogPhoto(item);
+            if (!src) return;
             document.getElementById("lightboxTitle").textContent = `${item.name} · ${item.reason}`;
-            document.getElementById("lightboxImg").src = item.photo;
+            document.getElementById("lightboxImg").src = src;
             document.getElementById("lightboxMeta").textContent = `${formatTime(item.time)}${item.note ? " · " + item.note : ""}`;
             openModal("lightboxModal");
           });
         });
-      }
 
-      if (isAdmin) {
         logList.querySelectorAll("[data-del-log]").forEach(btn => {
-          btn.addEventListener("click", () => {
-            const idx = logs.findIndex(l => l.id === btn.dataset.delLog);
+          btn.addEventListener("click", async () => {
+            const id = btn.dataset.delLog;
+            const idx = logs.findIndex(l => l.id === id);
             if (idx === -1) return;
             const item = logs[idx];
             const stu = students.find(s => s.id === item.studentId);
-            if (stu) { stu.pts = Math.max(0, (Number(stu.pts) || 0) - Number(item.delta)); saveStudent(stu); }
+            const newPts = stu ? Math.max(0, (Number(stu.pts) || 0) - Number(item.delta)) : 0;
+
+            if (useRemote) {
+              try {
+                const ops = [fbDelete(`logs/${id}`), fbDelete(`photos/${id}`)];
+                if (stu) ops.push(fbPatch(`students/${stu.id}`, { pts: newPts }));
+                await Promise.all(ops);
+                delete photoCache[id];
+              } catch (_) {
+                toast("삭제하지 못했어요. 다시 시도해 주세요.");
+                return;
+              }
+            }
+            if (stu) { stu.pts = newPts; saveLocalStudent(stu); }
             logs.splice(idx, 1);
-            saveLogs();
+            saveLocalLogs();
             render();
             toast(`${item.name} 기록을 지우고 점수를 되돌렸어요`);
           });
@@ -1123,23 +1229,44 @@ button, input, select { font: inherit; color: inherit; }
     }
   }
 
-  function applyPoints(studentId, delta, reason, note, photo, byAdmin) {
+  async function applyPoints(studentId, delta, reason, note, photo, byAdmin) {
     const stu = students.find(s => s.id === studentId);
     if (!stu) return;
-    stu.pts = Math.max(0, (Number(stu.pts) || 0) + delta);
-    saveStudent(stu);
-    logs.unshift({
-      id: "log_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+    const newPts = Math.max(0, (Number(stu.pts) || 0) + delta);
+    const logId = "log_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+    const logEntry = {
+      id: logId,
       studentId: stu.id,
       name: stu.name,
       delta,
       reason,
       note: note || "",
-      photo: photo || null,
+      hasPhoto: !!photo,
       byAdmin: !!byAdmin,
       time: new Date().toISOString()
-    });
-    saveLogs();
+    };
+
+    if (useRemote) {
+      try {
+        const ops = [
+          fbPatch(`students/${stu.id}`, { pts: newPts }),
+          fbPut(`logs/${logId}`, logEntry)
+        ];
+        if (photo) {
+          ops.push(fbPut(`photos/${logId}`, photo));
+        }
+        await Promise.all(ops);
+        if (photo && isAdmin) photoCache[logId] = photo;
+      } catch (_) {
+        toast("저장에 실패했어요. 인터넷 연결을 확인해 주세요.");
+        return;
+      }
+    }
+
+    stu.pts = newPts;
+    saveLocalStudent(stu);
+    logs.unshift(useRemote ? logEntry : { ...logEntry, photo: photo || null });
+    saveLocalLogs();
     render();
     toast(`${stu.name} ${delta >= 0 ? "+" : ""}${delta}p`);
   }
@@ -1161,7 +1288,7 @@ button, input, select { font: inherit; color: inherit; }
           canvas.width = width;
           canvas.height = height;
           canvas.getContext("2d").drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL("image/jpeg", 0.72));
+          resolve(canvas.toDataURL("image/jpeg", 0.68));
         };
         img.onerror = reject;
         img.src = ev.target.result;
@@ -1196,24 +1323,57 @@ button, input, select { font: inherit; color: inherit; }
     }
   });
 
-  document.getElementById("submitPhotoBtn").addEventListener("click", () => {
+  document.getElementById("submitPhotoBtn").addEventListener("click", async () => {
     if (!pendingPhotoData) { toast("사진을 먼저 올려 주세요"); return; }
-    applyPoints(document.getElementById("photoStudent").value, 1, "봉사 인증", document.getElementById("photoNote").value.trim(), pendingPhotoData, false);
+    const btn = document.getElementById("submitPhotoBtn");
+    btn.disabled = true;
+    btn.textContent = "올리는 중...";
+    await applyPoints(
+      document.getElementById("photoStudent").value,
+      1,
+      "봉사 인증",
+      document.getElementById("photoNote").value.trim(),
+      pendingPhotoData,
+      false
+    );
+    btn.textContent = "올리고 +1p 받기";
     pendingPhotoData = null;
     closeModal("photoModal");
   });
 
   document.getElementById("adminToggleBtn").addEventListener("click", () => {
-    if (isAdmin) { isAdmin = false; render(); toast("잠갔어요"); }
-    else { document.getElementById("pinInput").value = ""; openModal("pinModal"); setTimeout(() => document.getElementById("pinInput").focus(), 100); }
+    if (isAdmin) {
+      isAdmin = false;
+      photoCache = {};
+      render();
+      toast("잠갔어요");
+    } else {
+      document.getElementById("pinInput").value = "";
+      openModal("pinModal");
+      setTimeout(() => document.getElementById("pinInput").focus(), 100);
+    }
   });
 
-  document.getElementById("lockNowBtn").addEventListener("click", () => { isAdmin = false; render(); toast("잠갔어요"); });
+  document.getElementById("lockNowBtn").addEventListener("click", () => {
+    isAdmin = false;
+    photoCache = {};
+    render();
+    toast("잠갔어요");
+  });
 
-  function tryUnlock() {
+  async function tryUnlock() {
     if (document.getElementById("pinInput").value.trim() === getPin()) {
-      isAdmin = true; closeModal("pinModal"); render(); toast("관리자 모드 열림");
-    } else { toast("비밀번호가 맞지 않아요"); }
+      isAdmin = true;
+      closeModal("pinModal");
+      if (useRemote) {
+        toast("인증 사진 불러오는 중...");
+        await loadAdminPhotos();
+      }
+      render();
+      toast("관리자 모드 열림");
+    } else {
+      toast("비밀번호가 맞지 않아요");
+    }
   }
   document.getElementById("unlockSubmitBtn").addEventListener("click", tryUnlock);
   document.getElementById("pinInput").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
@@ -1222,9 +1382,15 @@ button, input, select { font: inherit; color: inherit; }
     document.getElementById("newPinInput").value = "";
     openModal("changePinModal");
   });
-  document.getElementById("savePinBtn").addEventListener("click", () => {
+  document.getElementById("savePinBtn").addEventListener("click", async () => {
     const val = document.getElementById("newPinInput").value.trim();
     if (!/^\d{4,8}$/.test(val)) { toast("4~8자리 숫자로 입력해 주세요"); return; }
+    if (useRemote) {
+      try {
+        await fbPut("config/pin", val);
+        adminPinCache = val;
+      } catch (_) { toast("변경하지 못했어요"); return; }
+    }
     localStorage.setItem(KEY_PIN, val);
     closeModal("changePinModal");
     toast("비밀번호를 바꿨어요");
@@ -1235,19 +1401,28 @@ button, input, select { font: inherit; color: inherit; }
     document.getElementById("newStudentPts").value = "0";
     openModal("addStudentModal");
   });
-  document.getElementById("saveStudentBtn").addEventListener("click", () => {
+  document.getElementById("saveStudentBtn").addEventListener("click", async () => {
     const name = document.getElementById("newStudentName").value.trim();
     const pts = Math.max(0, parseInt(document.getElementById("newStudentPts").value, 10) || 0);
     if (!name) { toast("이름을 입력해 주세요"); return; }
-    const stu = { id: "s_" + Date.now().toString(36), name, pts };
+    const maxOrder = Math.max(0, ...students.map(s => s.order ?? 0));
+    const stu = { id: "s_" + Date.now().toString(36), name, pts, order: maxOrder + 1 };
+    if (useRemote) {
+      try { await fbPut(`students/${stu.id}`, stu); }
+      catch (_) { toast("추가하지 못했어요"); return; }
+    }
     students.push(stu);
-    saveStudent(stu);
+    saveLocalStudent(stu);
     closeModal("addStudentModal");
     render();
     toast(`${name} 학생을 추가했어요`);
   });
 
   render();
+  syncFromRemote();
+  setInterval(() => {
+    if (!document.hidden && useRemote) syncFromRemote();
+  }, 5000);
 })();
 </script>
 </body>

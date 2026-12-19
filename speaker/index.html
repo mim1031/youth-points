@@ -535,6 +535,16 @@
     </div>
   </section>
 
+  <section class="card" id="batchCard">
+    <div class="sec-head">
+      <h2 class="sec-title">한 번에 모아보기 · 2027년 1월</h2>
+      <span class="sum-pill" id="batchTotalPill">총 0원</span>
+    </div>
+    <p style="margin:0 0 10px;font-size:12px;color:var(--quiet);">도착지: 김포시 장릉로 127 · TMAP 실제 왕복 거리 + 서울고속도로 통행료 반영 (휘발유·연비 바꾸면 전체 자동 재계산!)</p>
+    <div class="log-list" id="batchList"></div>
+    <button class="primary-btn" id="copyBatchBtn" type="button" style="margin-top:10px;">전체 5명 교통비 표 복사 (카톡용)</button>
+  </section>
+
   <section class="card" id="scanCard">
     <div class="sec-head">
       <h2 class="sec-title">사진 스캔 · 회중 찾기</h2>
@@ -703,13 +713,13 @@
   const KEY_LOGS = "spk_calc_logs_v1";
   const KEY_PRESETS = "spk_calc_presets_v1";
 
-  // 기본 프리셋: 2027년 1월 연사 일정 (예상 도로거리 기준, 실제 도로·통행료는 길찾기로 확인 후 수정 저장)
+  // 기본 프리셋: 2027년 1월 연사 일정 (TMAP 실제 왕복 거리 + 서울고속도로 통행료 반영)
   const DEFAULT_PRESETS = [
-    { name: "서울 대림", speaker: "김정균", date: "2027-01-03", dist: 58, toll: 0 },
-    { name: "인천 수어", speaker: "김인범", date: "2027-01-10", dist: 37, toll: 0 },
-    { name: "서울 석관 동부", speaker: "김성범", date: "2027-01-17", dist: 80, toll: 0 },
-    { name: "서울 양재", speaker: "김기만", date: "2027-01-24", dist: 85, toll: 0 },
-    { name: "경기 양주 삼숭", speaker: "이석", date: "2027-01-31", dist: 106, toll: 0 }
+    { name: "서울 대림", speaker: "김정균", date: "2027-01-03", dist: 56.2, toll: 0, note: "올림픽대로 무료" },
+    { name: "인천 수어", speaker: "김인범", date: "2027-01-10", dist: 26.2, toll: 0, note: "서구 심곡동 기준" },
+    { name: "서울 석관 동부", speaker: "김성범", date: "2027-01-17", dist: 86.2, toll: 0, note: "석관동 기준 · 무료" },
+    { name: "서울 양재", speaker: "김기만", date: "2027-01-24", dist: 86.8, toll: 0, note: "양재남부회관 · 무료" },
+    { name: "경기 양주 삼숭", speaker: "이석", date: "2027-01-31", dist: 116.2, toll: 3600, note: "양주TG 왕복 3,600원" }
   ];
 
   // 도착지: 김포시청 옆 왕국회관 (경기도 김포시 장릉로 127, 사우동)
@@ -835,8 +845,81 @@
     els.tollCostOut.textContent = `${won(c.totalToll)}원`;
     els.rawTotalNote.textContent = `원단위 합계 ${won(c.rawTotal)}원`;
 
+    renderBatch();
     savePrefs();
   }
+
+  function renderBatch() {
+    const batchList = document.getElementById("batchList");
+    const batchTotalPill = document.getElementById("batchTotalPill");
+    if (!batchList || !batchTotalPill) return;
+    const price = Math.max(0, Number(els.fuelPrice.value) || 0);
+    const eff = Math.max(0.1, Number(els.efficiency.value) || 12);
+    const unit = state.roundUnit;
+    const presets = loadPresets();
+
+    let sum = 0;
+    batchList.innerHTML = presets.map(p => {
+      const fuel = (p.dist / eff) * price;
+      const toll = Number(p.toll) || 0;
+      const raw = fuel + toll;
+      const finalAmt = unit === 1 ? Math.round(raw) : Math.ceil(raw / unit) * unit;
+      sum += finalAmt;
+      const dt = p.date ? p.date.slice(5).replace("-", "/") : "";
+      return `
+        <div class="log-item" style="cursor:pointer;" data-pick-preset="${escapeHtml(p.name)}">
+          <div class="log-info">
+            <div class="log-title">${dt ? dt + " · " : ""}${escapeHtml(p.speaker || p.name)} (${escapeHtml(p.name)})</div>
+            <div class="log-sub">왕복 ${p.dist}km · 기름값 ${won(fuel)}원 · 통행료 ${won(toll)}원${p.note ? " · " + escapeHtml(p.note) : ""}</div>
+          </div>
+          <div class="log-right">
+            <span class="log-amount">${won(finalAmt)}원</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    batchTotalPill.textContent = `총 ${won(sum)}원`;
+    batchList.querySelectorAll("[data-pick-preset]").forEach(row => {
+      row.addEventListener("click", () => estimateDistanceFor(row.dataset.pickPreset));
+    });
+  }
+
+  document.getElementById("copyBatchBtn")?.addEventListener("click", async () => {
+    const price = Math.max(0, Number(els.fuelPrice.value) || 0);
+    const eff = Math.max(0.1, Number(els.efficiency.value) || 12);
+    const unit = state.roundUnit;
+    const presets = loadPresets();
+    let sum = 0;
+    const lines = [
+      `[2027년 1월 연사 왕복 교통비]`,
+      `기준: 김포시 장릉로 127 · 휘발유 ${won(price)}원/L · 연비 ${eff}km/L${unit > 1 ? ` · ${won(unit)}원 올림` : ""}`,
+      ""
+    ];
+    for (const p of presets) {
+      const fuel = (p.dist / eff) * price;
+      const toll = Number(p.toll) || 0;
+      const raw = fuel + toll;
+      const finalAmt = unit === 1 ? Math.round(raw) : Math.ceil(raw / unit) * unit;
+      sum += finalAmt;
+      const dt = p.date ? p.date.slice(5).replace("-", "/") : "";
+      lines.push(`- ${dt} ${p.speaker || ""} (${p.name}): 왕복 ${p.dist}km / 기름값 ${won(fuel)}원 / 통행료 ${won(toll)}원 → ${won(finalAmt)}원`);
+    }
+    lines.push("", `총합: ${won(sum)}원`);
+    const text = lines.join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("전체 5명 표를 복사했어요!");
+    } catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      toast("전체 5명 표를 복사했어요!");
+    }
+  });
 
   function escapeHtml(s) {
     return String(s ?? "")

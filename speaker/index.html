@@ -413,6 +413,68 @@
     border-radius: 999px;
   }
 
+  .scan-drop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 18px 14px;
+    border: 1.5px dashed #93C5FD;
+    border-radius: 14px;
+    background: var(--key-soft);
+    color: var(--key-dark);
+    text-align: center;
+    cursor: pointer;
+    margin-bottom: 10px;
+  }
+
+  .scan-drop strong { font-size: 14px; font-weight: 700; }
+  .scan-drop small { font-size: 12px; color: var(--quiet); }
+
+  .scan-preview {
+    width: 100%;
+    max-height: 180px;
+    object-fit: contain;
+    border-radius: 12px;
+    background: var(--fill);
+    margin-bottom: 10px;
+    display: none;
+  }
+
+  .scan-status {
+    font-size: 12px;
+    color: var(--quiet);
+    margin-bottom: 8px;
+    min-height: 16px;
+  }
+
+  .map-btns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .map-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: 10px;
+    border: none;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .map-btn.kakao { background: #FEE500; color: #191919; }
+  .map-btn.naver { background: #03C75A; color: #FFFFFF; }
+  .map-btn.sub { background: var(--fill); color: var(--text); }
+
   .toast {
     position: fixed;
     left: 50%;
@@ -471,6 +533,44 @@
       <button class="res-btn white" id="copyBtn" type="button">내역 복사</button>
       <button class="res-btn ghost" id="saveOpenBtn" type="button">아래에 기록하기</button>
     </div>
+  </section>
+
+  <section class="card" id="scanCard">
+    <div class="sec-head">
+      <h2 class="sec-title">사진 스캔 · 회중 찾기</h2>
+      <span class="sec-note">도착: 김포시 장릉로 127</span>
+    </div>
+
+    <label class="scan-drop" for="scanInput">
+      <strong>회중 안내 사진 올리기</strong>
+      <small>사진 속 회중 이름을 자동으로 읽어서 거리를 추정해요</small>
+    </label>
+    <input id="scanInput" type="file" accept="image/*" style="display:none;" />
+    <img id="scanPreview" class="scan-preview" alt="스캔할 회중 사진" />
+    <div class="scan-status" id="scanStatus">도착지: 경기도 김포시 장릉로 127 (사우동 왕국회관)</div>
+    <div class="chips" id="detectedChips" style="margin-bottom:10px;display:none;"></div>
+
+    <div class="field">
+      <div class="field-label">
+        <span>출발 회중 / 왕국회관</span>
+        <span style="font-size:11px;color:var(--muted);">직접 입력도 가능</span>
+      </div>
+      <div class="field-row">
+        <div class="input-box">
+          <input class="input plain" id="originInput" type="text" placeholder="예: 일산서부회중 왕국회관" />
+        </div>
+        <button class="chip active" id="estimateDistBtn" type="button" style="min-height:46px;padding:0 14px;border-radius:12px;font-size:13px;white-space:nowrap;">거리 추정</button>
+      </div>
+    </div>
+
+    <div class="map-btns">
+      <a class="map-btn kakao" id="kakaoMapLink" href="https://map.kakao.com/" target="_blank" rel="noopener">카카오맵 길찾기</a>
+      <a class="map-btn naver" id="naverMapLink" href="https://map.naver.com/" target="_blank" rel="noopener">네이버지도 길찾기</a>
+    </div>
+    <div style="margin-top:8px;display:flex;gap:8px;">
+      <button class="map-btn sub" id="savePresetBtn" type="button" style="flex:1;">이 회중 거리·통행료 즐겨찾기 저장</button>
+    </div>
+    <div class="chips" id="presetChips" style="margin-top:8px;"></div>
   </section>
 
   <section class="card">
@@ -596,10 +696,21 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
 (() => {
   const KEY_PREFS = "spk_calc_prefs_v1";
   const KEY_LOGS = "spk_calc_logs_v1";
+  const KEY_PRESETS = "spk_calc_presets_v1";
+
+  // 도착지: 김포시청 옆 왕국회관 (경기도 김포시 장릉로 127, 사우동)
+  const DEST = {
+    name: "김포시 장릉로 127 왕국회관",
+    address: "경기도 김포시 장릉로 127",
+    lat: 37.616112,
+    lon: 126.716916
+  };
+  const ROAD_FACTOR = 1.32; // 직선거리 -> 실제 도로거리 평균 보정계수
 
   const state = {
     distMode: "round",   // "oneway" | "round"
@@ -852,9 +963,176 @@
   });
 
   // Init
+  const scanInput = document.getElementById("scanInput");
+  const scanPreview = document.getElementById("scanPreview");
+  const scanStatus = document.getElementById("scanStatus");
+  const detectedChips = document.getElementById("detectedChips");
+  const originInput = document.getElementById("originInput");
+  const kakaoMapLink = document.getElementById("kakaoMapLink");
+  const naverMapLink = document.getElementById("naverMapLink");
+  const presetChips = document.getElementById("presetChips");
+
+  function updateMapLinks() {
+    const origin = originInput.value.trim();
+    const sName = origin || "출발지";
+    kakaoMapLink.href = `https://map.kakao.com/?sName=${encodeURIComponent(sName)}&eName=${encodeURIComponent(DEST.address)}`;
+    naverMapLink.href = `https://map.naver.com/v5/directions/-/${DEST.lon},${DEST.lat},${encodeURIComponent(DEST.name)}/-/car?c=13,0,0,0,dh`;
+    if (origin) {
+      els.visitMemo.value = origin;
+    }
+  }
+
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const R = 6371;
+    const toRad = d => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  async function estimateDistanceFor(queryText) {
+    const q = (queryText || originInput.value).trim();
+    if (!q) { toast("회중 이름이나 주소를 먼저 입력해 주세요"); return; }
+    originInput.value = q;
+    updateMapLinks();
+
+    // Check saved preset first
+    const presets = loadPresets();
+    const hit = presets.find(p => p.name === q);
+    if (hit) {
+      state.distMode = "round";
+      state.tollMode = "round";
+      els.distance.value = hit.dist;
+      els.toll.value = hit.toll || 0;
+      render();
+      scanStatus.textContent = `저장된 프리셋 적용: 왕복 ${hit.dist}km · 통행료 ${won(hit.toll || 0)}원`;
+      toast("저장된 회중 거리를 불러왔어요");
+      return;
+    }
+
+    scanStatus.textContent = `"${q}" 위치 찾는 중...`;
+    const candidates = [
+      q,
+      `${q.replace(/왕국회관/g, "").trim()} 왕국회관`,
+      q.replace(/회중/g, "").trim()
+    ].filter(Boolean);
+
+    let found = null;
+    for (const c of candidates) {
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=kr&q=${encodeURIComponent(c)}`);
+        const arr = await res.json();
+        if (Array.isArray(arr) && arr.length) { found = arr[0]; break; }
+      } catch (_) {}
+    }
+
+    if (!found) {
+      scanStatus.textContent = `자동 위치를 못 찾았어요. 아래 카카오맵/네이버지도 길찾기로 정확한 km와 통행료를 확인해 넣어 주세요.`;
+      toast("길찾기 버튼으로 확인해 주세요");
+      return;
+    }
+
+    const straightOneWay = haversineKm(Number(found.lat), Number(found.lon), DEST.lat, DEST.lon);
+    const estRoundKm = Math.max(2, Math.round(straightOneWay * ROAD_FACTOR * 2));
+    state.distMode = "round";
+    els.distance.value = estRoundKm;
+    render();
+    scanStatus.textContent = `추정 완료! 직선 편도 ${straightOneWay.toFixed(1)}km → 왕복 약 ${estRoundKm}km (실제 도로·통행료는 길찾기 버튼으로 확인)`;
+    toast(`왕복 약 ${estRoundKm}km 입력됐어요`);
+  }
+
+  function extractCongregations(rawText) {
+    const cleaned = rawText.replace(/\s+/g, " ");
+    const matches = cleaned.match(/[가-힣A-Za-z0-9]{2,12}\s*(?:회중|왕국회관)/g) || [];
+    const unique = [...new Set(matches.map(s => s.replace(/\s+/g, "").trim()))];
+    return unique.slice(0, 8);
+  }
+
+  function loadPresets() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(KEY_PRESETS) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+  }
+
+  function savePresets(arr) {
+    try { localStorage.setItem(KEY_PRESETS, JSON.stringify(arr.slice(0, 30))); } catch (_) {}
+  }
+
+  function renderPresets() {
+    const presets = loadPresets();
+    if (!presets.length) {
+      presetChips.innerHTML = "";
+      return;
+    }
+    presetChips.innerHTML = presets.map(p =>
+      `<button class="chip" type="button" data-preset="${escapeHtml(p.name)}">${escapeHtml(p.name)} (${p.dist}km)</button>`
+    ).join("");
+    presetChips.querySelectorAll("[data-preset]").forEach(btn => {
+      btn.addEventListener("click", () => estimateDistanceFor(btn.dataset.preset));
+    });
+  }
+
+  originInput.addEventListener("input", updateMapLinks);
+  document.getElementById("estimateDistBtn").addEventListener("click", () => estimateDistanceFor());
+  document.getElementById("savePresetBtn").addEventListener("click", () => {
+    const name = originInput.value.trim();
+    if (!name) { toast("출발 회중 이름을 먼저 입력해 주세요"); return; }
+    const c = calc();
+    const presets = loadPresets().filter(p => p.name !== name);
+    presets.unshift({ name, dist: c.totalDist, toll: Math.round(c.totalToll) });
+    savePresets(presets);
+    renderPresets();
+    toast(`${name} 즐겨찾기 저장 완료!`);
+  });
+
+  scanInput.addEventListener("change", async e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    scanPreview.src = url;
+    scanPreview.style.display = "block";
+    detectedChips.style.display = "none";
+    detectedChips.innerHTML = "";
+    scanStatus.textContent = "사진에서 회중 이름 읽는 중... (처음 1번은 5~10초 걸릴 수 있어요)";
+
+    try {
+      if (typeof Tesseract === "undefined") {
+        throw new Error("OCR 로딩 실패");
+      }
+      const result = await Tesseract.recognize(file, "kor+eng", {
+        logger: m => {
+          if (m.status === "recognizing text" && typeof m.progress === "number") {
+            scanStatus.textContent = `사진 스캔 중... ${Math.round(m.progress * 100)}%`;
+          }
+        }
+      });
+      const text = result?.data?.text || "";
+      const list = extractCongregations(text);
+      if (list.length) {
+        scanStatus.textContent = `${list.length}개 회중을 찾았어요! 아래 이름을 눌러 거리를 추정하세요.`;
+        detectedChips.style.display = "flex";
+        detectedChips.innerHTML = list.map(name =>
+          `<button class="chip active" type="button" data-detected="${escapeHtml(name)}">${escapeHtml(name)}</button>`
+        ).join("");
+        detectedChips.querySelectorAll("[data-detected]").forEach(btn => {
+          btn.addEventListener("click", () => estimateDistanceFor(btn.dataset.detected));
+        });
+        toast(`${list.length}개 회중 인식 완료!`);
+      } else {
+        scanStatus.textContent = "회중 이름을 자동으로 못 찾았어요. 위 칸에 직접 입력해 주세요.";
+      }
+    } catch (_) {
+      scanStatus.textContent = "사진 글자 읽기에 실패했어요. 위 칸에 회중 이름을 직접 입력해 주세요.";
+    }
+  });
+
   const today = new Date();
   els.visitDate.value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   loadPrefs();
+  updateMapLinks();
+  renderPresets();
   render();
   renderLogs();
 })();

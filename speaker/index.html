@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>연사 교통비 계산기</title>
+<style>
+  :root {
+    --bg: #F3F6FB;
+    --card: #FFFFFF;
+    --fill: #EEF2F7;
+    --line: #E2E8F0;
+    --text: #141923;
+    --quiet: #5B6678;
+    --muted: #8491A4;
+    --key: #3B82F6;
+    --key-dark: #2563EB;
+    --key-soft: #EFF6FF;
+    --ok: #059669;
+    --ok-soft: #ECFDF5;
+    --danger: #DC2626;
+    --shadow: 0 2px 10px rgba(20, 32, 56, 0.06);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    line-height: 1.45;
+  }
+
+  .wrap {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 18px 16px calc(32px + env(safe-area-inset-bottom));
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .title-wrap h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  .title-wrap p {
+    margin: 3px 0 0;
+    font-size: 13px;
+    color: var(--quiet);
+  }
+
+  .badge {
+    padding: 6px 11px;
+    border-radius: 999px;
+    background: var(--key-soft);
+    color: var(--key-dark);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .card {
+    background: var(--card);
+    border-radius: 18px;
+    padding: 16px;
+    box-shadow: var(--shadow);
+    margin-bottom: 12px;
+  }
+
+  .result-card {
+    background: linear-gradient(135deg, #2563EB 0%, #3B82F6 100%);
+    color: #FFFFFF;
+    border-radius: 20px;
+    padding: 20px 18px;
+    box-shadow: 0 8px 24px rgba(37, 99, 235, 0.22);
+    margin-bottom: 12px;
+  }
+
+  .result-label {
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0.9;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .result-total {
+    font-size: 38px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    margin: 6px 0 12px;
+    line-height: 1.1;
+  }
+
+  .result-total span {
+    font-size: 20px;
+    font-weight: 700;
+    margin-left: 3px;
+    opacity: 0.92;
+  }
+
+  .result-breakdown {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    padding: 11px 10px;
+  }
+
+  .rb-item {
+    min-width: 0;
+  }
+
+  .rb-label {
+    font-size: 11px;
+    opacity: 0.85;
+  }
+
+  .rb-val {
+    font-size: 14px;
+    font-weight: 700;
+    margin-top: 2px;
+    white-space: nowrap;
+  }
+
+  .result-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .res-btn {
+    flex: 1;
+    min-height: 44px;
+    border: none;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+    transition: transform 0.08s ease;
+  }
+
+  .res-btn:active { transform: scale(0.98); }
+
+  .res-btn.white {
+    background: #FFFFFF;
+    color: var(--key-dark);
+  }
+
+  .res-btn.ghost {
+    background: rgba(255, 255, 255, 0.18);
+    color: #FFFFFF;
+  }
+
+  .sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+
+  .sec-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .sec-note {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .seg {
+    display: flex;
+    background: var(--fill);
+    border-radius: 12px;
+    padding: 3px;
+    gap: 3px;
+  }
+
+  .seg button {
+    flex: 1;
+    min-height: 36px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--quiet);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .seg button.active {
+    background: #FFFFFF;
+    color: var(--text);
+    box-shadow: 0 1px 4px rgba(20, 32, 56, 0.08);
+  }
+
+  .field {
+    margin-bottom: 14px;
+  }
+
+  .field:last-child { margin-bottom: 0; }
+
+  .field-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--quiet);
+    margin-bottom: 6px;
+  }
+
+  .field-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .input-box {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .input {
+    width: 100%;
+    min-height: 46px;
+    padding: 0 42px 0 13px;
+    border: 1.5px solid var(--line);
+    border-radius: 12px;
+    background: #FFFFFF;
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 600;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s ease;
+  }
+
+  .input.plain {
+    padding-right: 13px;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .input:focus {
+    border-color: var(--key);
+  }
+
+  .unit {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 7px;
+  }
+
+  .chip {
+    min-height: 32px;
+    padding: 0 11px;
+    border: none;
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--quiet);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .chip.active, .chip:active {
+    background: var(--key-soft);
+    color: var(--key-dark);
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  @media (max-width: 420px) {
+    .two-col { grid-template-columns: 1fr; }
+    .result-total { font-size: 34px; }
+  }
+
+  .meta-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .primary-btn {
+    width: 100%;
+    min-height: 46px;
+    border: none;
+    border-radius: 12px;
+    background: var(--key);
+    color: #FFFFFF;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .primary-btn:active { background: var(--key-dark); }
+
+  .log-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .log-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 13px;
+    background: var(--bg);
+  }
+
+  .log-info {
+    min-width: 0;
+  }
+
+  .log-title {
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .log-sub {
+    font-size: 12px;
+    color: var(--quiet);
+    margin-top: 2px;
+  }
+
+  .log-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .log-amount {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--key-dark);
+    white-space: nowrap;
+  }
+
+  .del-btn {
+    min-width: 30px;
+    min-height: 30px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 15px;
+    cursor: pointer;
+  }
+
+  .del-btn:active {
+    background: #FEE2E2;
+    color: var(--danger);
+  }
+
+  .empty {
+    text-align: center;
+    padding: 18px 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .sum-pill {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ok);
+    background: var(--ok-soft);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    transform: translateX(-50%) translateY(16px);
+    background: rgba(20, 25, 35, 0.92);
+    color: #FFFFFF;
+    padding: 10px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    white-space: nowrap;
+    z-index: 50;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="header">
+    <div class="title-wrap">
+      <h1>연사 교통비 계산기</h1>
+      <p>거리 기반 기름값 + 통행료 자동 계산</p>
+    </div>
+    <span class="badge">휘발유 기본</span>
+  </header>
+
+  <section class="result-card" aria-live="polite">
+    <div class="result-label">
+      <span id="tripSummary">왕복 0 km</span>
+      <span id="roundSummary">1,000원 단위 올림</span>
+    </div>
+    <div class="result-total" id="totalOut">0<span>원</span></div>
+    <div class="result-breakdown">
+      <div class="rb-item">
+        <div class="rb-label">예상 주유량</div>
+        <div class="rb-val" id="litersOut">0.0 L</div>
+      </div>
+      <div class="rb-item">
+        <div class="rb-label">기름값</div>
+        <div class="rb-val" id="fuelCostOut">0원</div>
+      </div>
+      <div class="rb-item">
+        <div class="rb-label">통행료</div>
+        <div class="rb-val" id="tollCostOut">0원</div>
+      </div>
+    </div>
+    <div class="result-actions">
+      <button class="res-btn white" id="copyBtn" type="button">내역 복사</button>
+      <button class="res-btn ghost" id="saveOpenBtn" type="button">아래에 기록하기</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="sec-head">
+      <h2 class="sec-title">이동 정보</h2>
+      <span class="sec-note" id="rawTotalNote">원단위 합계 0원</span>
+    </div>
+
+    <div class="field">
+      <div class="field-label">
+        <span>거리 입력 기준</span>
+      </div>
+      <div class="seg" role="group" aria-label="거리 기준">
+        <button type="button" id="modeOneWay" data-mode="oneway">편도 입력 (×2 계산)</button>
+        <button type="button" id="modeRound" class="active" data-mode="round">왕복 직접 입력</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">
+        <span id="distLabel">왕복 거리</span>
+        <span id="distCalcHint" style="color:var(--key-dark);font-weight:700;"></span>
+      </div>
+      <div class="input-box">
+        <input class="input" id="distance" type="number" inputmode="decimal" min="0" step="0.1" value="60" placeholder="예: 60" />
+        <span class="unit">km</span>
+      </div>
+      <div class="chips">
+        <button class="chip" type="button" data-dist="20">20km</button>
+        <button class="chip" type="button" data-dist="40">40km</button>
+        <button class="chip" type="button" data-dist="60">60km</button>
+        <button class="chip" type="button" data-dist="100">100km</button>
+        <button class="chip" type="button" data-dist="150">150km</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">
+        <span>통행료 (하이패스 · 왕복 기준)</span>
+      </div>
+      <div class="field-row">
+        <div class="input-box">
+          <input class="input" id="toll" type="number" inputmode="numeric" min="0" step="100" value="0" placeholder="0" />
+          <span class="unit">원</span>
+        </div>
+      </div>
+      <div class="chips">
+        <button class="chip" type="button" data-toll-mode="round" id="tollRoundBtn">왕복 금액</button>
+        <button class="chip" type="button" data-toll-mode="oneway" id="tollOneWayBtn">편도 금액 (×2)</button>
+        <button class="chip" type="button" data-add-toll="1000">+1,000</button>
+        <button class="chip" type="button" data-add-toll="2000">+2,000</button>
+        <button class="chip" type="button" data-add-toll="5000">+5,000</button>
+        <button class="chip" type="button" id="tollResetBtn">0원</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="sec-head">
+      <h2 class="sec-title">휘발유 · 연비 기준</h2>
+      <span class="sec-note">자동 저장돼요</span>
+    </div>
+
+    <div class="two-col">
+      <div class="field">
+        <div class="field-label"><span>휘발유 가격</span></div>
+        <div class="input-box">
+          <input class="input" id="fuelPrice" type="number" inputmode="numeric" min="0" step="10" value="1650" />
+          <span class="unit">원/L</span>
+        </div>
+        <div class="chips">
+          <button class="chip" type="button" data-price="1600">1,600</button>
+          <button class="chip" type="button" data-price="1650">1,650</button>
+          <button class="chip" type="button" data-price="1700">1,700</button>
+          <button class="chip" type="button" data-price="1750">1,750</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-label"><span>평균 연비</span></div>
+        <div class="input-box">
+          <input class="input" id="efficiency" type="number" inputmode="decimal" min="1" step="0.5" value="12" />
+          <span class="unit">km/L</span>
+        </div>
+        <div class="chips">
+          <button class="chip" type="button" data-eff="10">10</button>
+          <button class="chip" type="button" data-eff="12">12</button>
+          <button class="chip" type="button" data-eff="14">14</button>
+          <button class="chip" type="button" data-eff="16">16</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="field" style="margin-top:12px;">
+      <div class="field-label"><span>끝자리 정리</span></div>
+      <div class="seg" role="group" aria-label="반올림 단위">
+        <button type="button" data-round="1">그대로</button>
+        <button type="button" data-round="100">100원</button>
+        <button type="button" data-round="1000" class="active">1,000원</button>
+        <button type="button" data-round="5000">5,000원</button>
+        <button type="button" data-round="10000">1만원</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="saveCard">
+    <div class="sec-head">
+      <h2 class="sec-title">계산 내역 저장</h2>
+      <span class="sum-pill" id="historySum">합계 0원</span>
+    </div>
+
+    <div class="meta-row">
+      <input class="input plain" id="speakerName" type="text" maxlength="30" placeholder="연사님 이름 (선택)" />
+      <input class="input plain" id="visitDate" type="date" />
+    </div>
+    <input class="input plain" id="visitMemo" type="text" maxlength="50" placeholder="출발 회중 / 메모 (선택)" style="margin-bottom:10px;" />
+    <button class="primary-btn" id="saveRecordBtn" type="button">현재 계산 내역 저장</button>
+
+    <div style="height:14px;"></div>
+    <div class="log-list" id="historyList"></div>
+  </section>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const KEY_PREFS = "spk_calc_prefs_v1";
+  const KEY_LOGS = "spk_calc_logs_v1";
+
+  const state = {
+    distMode: "round",   // "oneway" | "round"
+    tollMode: "round",   // "oneway" | "round"
+    roundUnit: 1000
+  };
+
+  const els = {
+    distance: document.getElementById("distance"),
+    toll: document.getElementById("toll"),
+    fuelPrice: document.getElementById("fuelPrice"),
+    efficiency: document.getElementById("efficiency"),
+    distLabel: document.getElementById("distLabel"),
+    distCalcHint: document.getElementById("distCalcHint"),
+    tripSummary: document.getElementById("tripSummary"),
+    roundSummary: document.getElementById("roundSummary"),
+    totalOut: document.getElementById("totalOut"),
+    litersOut: document.getElementById("litersOut"),
+    fuelCostOut: document.getElementById("fuelCostOut"),
+    tollCostOut: document.getElementById("tollCostOut"),
+    rawTotalNote: document.getElementById("rawTotalNote"),
+    tollRoundBtn: document.getElementById("tollRoundBtn"),
+    tollOneWayBtn: document.getElementById("tollOneWayBtn"),
+    speakerName: document.getElementById("speakerName"),
+    visitDate: document.getElementById("visitDate"),
+    visitMemo: document.getElementById("visitMemo"),
+    historyList: document.getElementById("historyList"),
+    historySum: document.getElementById("historySum"),
+    toast: document.getElementById("toast")
+  };
+
+  const won = n => Math.round(n).toLocaleString("ko-KR");
+
+  let toastTimer = null;
+  function toast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2000);
+  }
+
+  function loadPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem(KEY_PREFS) || "{}");
+      if (p.fuelPrice > 0) els.fuelPrice.value = p.fuelPrice;
+      if (p.efficiency > 0) els.efficiency.value = p.efficiency;
+      if (p.distMode === "oneway" || p.distMode === "round") state.distMode = p.distMode;
+      if (p.tollMode === "oneway" || p.tollMode === "round") state.tollMode = p.tollMode;
+      if ([1, 100, 1000, 5000, 10000].includes(p.roundUnit)) state.roundUnit = p.roundUnit;
+    } catch (_) {}
+  }
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(KEY_PREFS, JSON.stringify({
+        fuelPrice: Number(els.fuelPrice.value) || 1650,
+        efficiency: Number(els.efficiency.value) || 12,
+        distMode: state.distMode,
+        tollMode: state.tollMode,
+        roundUnit: state.roundUnit
+      }));
+    } catch (_) {}
+  }
+
+  function loadLogs() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(KEY_LOGS) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+  }
+
+  function saveLogs(arr) {
+    try {
+      localStorage.setItem(KEY_LOGS, JSON.stringify(arr.slice(0, 100)));
+    } catch (_) {}
+  }
+
+  function calc() {
+    const rawDist = Math.max(0, Number(els.distance.value) || 0);
+    const totalDist = state.distMode === "oneway" ? rawDist * 2 : rawDist;
+    const rawToll = Math.max(0, Number(els.toll.value) || 0);
+    const totalToll = state.tollMode === "oneway" ? rawToll * 2 : rawToll;
+    const price = Math.max(0, Number(els.fuelPrice.value) || 0);
+    const eff = Math.max(0.1, Number(els.efficiency.value) || 12);
+
+    const liters = totalDist / eff;
+    const fuelCost = liters * price;
+    const rawTotal = fuelCost + totalToll;
+    const unit = state.roundUnit;
+    const finalTotal = unit === 1 ? Math.round(rawTotal) : Math.ceil(rawTotal / unit) * unit;
+
+    return { rawDist, totalDist, rawToll, totalToll, price, eff, liters, fuelCost, rawTotal, finalTotal, unit };
+  }
+
+  function render() {
+    document.querySelectorAll("[data-mode]").forEach(b => {
+      b.classList.toggle("active", b.dataset.mode === state.distMode);
+    });
+    document.querySelectorAll("[data-round]").forEach(b => {
+      b.classList.toggle("active", Number(b.dataset.round) === state.roundUnit);
+    });
+    els.tollRoundBtn.classList.toggle("active", state.tollMode === "round");
+    els.tollOneWayBtn.classList.toggle("active", state.tollMode === "oneway");
+
+    const c = calc();
+    els.distLabel.textContent = state.distMode === "oneway" ? "편도 거리" : "왕복 거리";
+    els.distCalcHint.textContent = state.distMode === "oneway" ? `왕복 ${c.totalDist.toLocaleString("ko-KR")} km` : "";
+    els.tripSummary.textContent = `왕복 ${c.totalDist.toLocaleString("ko-KR")} km · 휘발유`;
+    els.roundSummary.textContent = c.unit === 1 ? "원단위 그대로" : `${won(c.unit)}원 단위 올림`;
+    els.totalOut.innerHTML = `${won(c.finalTotal)}<span>원</span>`;
+    els.litersOut.textContent = `${c.liters.toFixed(1)} L`;
+    els.fuelCostOut.textContent = `${won(c.fuelCost)}원`;
+    els.tollCostOut.textContent = `${won(c.totalToll)}원`;
+    els.rawTotalNote.textContent = `원단위 합계 ${won(c.rawTotal)}원`;
+
+    savePrefs();
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function renderLogs() {
+    const logs = loadLogs();
+    const sum = logs.reduce((acc, x) => acc + (Number(x.total) || 0), 0);
+    els.historySum.textContent = `합계 ${won(sum)}원`;
+
+    if (!logs.length) {
+      els.historyList.innerHTML = `<div class="empty">저장된 계산 내역이 없어요</div>`;
+      return;
+    }
+
+    els.historyList.innerHTML = logs.map(item => `
+      <div class="log-item">
+        <div class="log-info">
+          <div class="log-title">${escapeHtml(item.name || "연사님")} · ${escapeHtml(item.date || "")}</div>
+          <div class="log-sub">왕복 ${item.dist}km · 기름값 ${won(item.fuelCost)}원 · 통행료 ${won(item.toll)}원${item.memo ? " · " + escapeHtml(item.memo) : ""}</div>
+        </div>
+        <div class="log-right">
+          <span class="log-amount">${won(item.total)}원</span>
+          <button class="del-btn" type="button" data-del="${escapeHtml(item.id)}" aria-label="삭제">✕</button>
+        </div>
+      </div>
+    `).join("");
+
+    els.historyList.querySelectorAll("[data-del]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const next = loadLogs().filter(x => x.id !== btn.dataset.del);
+        saveLogs(next);
+        renderLogs();
+        toast("내역을 삭제했어요");
+      });
+    });
+  }
+
+  function makeSummaryText() {
+    const c = calc();
+    const name = els.speakerName.value.trim();
+    const date = els.visitDate.value;
+    const memo = els.visitMemo.value.trim();
+    const lines = [
+      `[연사 교통비 계산]${date ? " " + date : ""}`,
+      ...(name ? [`연사: ${name}`] : []),
+      ...(memo ? [`메모: ${memo}`] : []),
+      `거리: 왕복 ${c.totalDist}km`,
+      `기준: 휘발유 ${won(c.price)}원/L · 연비 ${c.eff}km/L`,
+      `기름값: ${won(c.fuelCost)}원 (${c.liters.toFixed(1)}L)`,
+      `통행료: ${won(c.totalToll)}원`,
+      `최종 교통비: ${won(c.finalTotal)}원${c.unit > 1 ? ` (${won(c.unit)}원 단위 올림)` : ""}`
+    ];
+    return lines.join("\n");
+  }
+
+  // Events
+  ["input", "change"].forEach(ev => {
+    [els.distance, els.toll, els.fuelPrice, els.efficiency].forEach(el => {
+      el.addEventListener(ev, render);
+    });
+  });
+
+  document.querySelectorAll("[data-mode]").forEach(btn => {
+    btn.addEventListener("click", () => { state.distMode = btn.dataset.mode; render(); });
+  });
+  document.querySelectorAll("[data-round]").forEach(btn => {
+    btn.addEventListener("click", () => { state.roundUnit = Number(btn.dataset.round); render(); });
+  });
+  document.querySelectorAll("[data-dist]").forEach(btn => {
+    btn.addEventListener("click", () => { els.distance.value = btn.dataset.dist; render(); });
+  });
+  document.querySelectorAll("[data-price]").forEach(btn => {
+    btn.addEventListener("click", () => { els.fuelPrice.value = btn.dataset.price; render(); });
+  });
+  document.querySelectorAll("[data-eff]").forEach(btn => {
+    btn.addEventListener("click", () => { els.efficiency.value = btn.dataset.eff; render(); });
+  });
+  document.querySelectorAll("[data-toll-mode]").forEach(btn => {
+    btn.addEventListener("click", () => { state.tollMode = btn.dataset.tollMode; render(); });
+  });
+  document.querySelectorAll("[data-add-toll]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      els.toll.value = (Number(els.toll.value) || 0) + Number(btn.dataset.addToll);
+      render();
+    });
+  });
+  document.getElementById("tollResetBtn").addEventListener("click", () => {
+    els.toll.value = 0; render();
+  });
+
+  document.getElementById("copyBtn").addEventListener("click", async () => {
+    const text = makeSummaryText();
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("내역을 복사했어요");
+    } catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      toast("내역을 복사했어요");
+    }
+  });
+
+  document.getElementById("saveOpenBtn").addEventListener("click", () => {
+    document.getElementById("saveCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    setTimeout(() => els.speakerName.focus(), 250);
+  });
+
+  document.getElementById("saveRecordBtn").addEventListener("click", () => {
+    const c = calc();
+    const logs = loadLogs();
+    logs.unshift({
+      id: "t_" + Date.now().toString(36),
+      name: els.speakerName.value.trim(),
+      date: els.visitDate.value,
+      memo: els.visitMemo.value.trim(),
+      dist: c.totalDist,
+      fuelCost: Math.round(c.fuelCost),
+      toll: Math.round(c.totalToll),
+      total: c.finalTotal
+    });
+    saveLogs(logs);
+    els.speakerName.value = "";
+    els.visitMemo.value = "";
+    renderLogs();
+    toast("계산 내역을 저장했어요");
+  });
+
+  // Init
+  const today = new Date();
+  els.visitDate.value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  loadPrefs();
+  render();
+  renderLogs();
+})();
+</script>
+</body>
+</html>

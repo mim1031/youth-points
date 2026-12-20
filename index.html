@@ -603,6 +603,31 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 0 0 2px var(--key);
 }
 
+.photo-kind-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.photo-kind-btn {
+  min-height: 46px;
+  border: none;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out, transform 120ms ease-out;
+}
+
+.photo-kind-btn:active { transform: scale(0.98); }
+
+.photo-kind-btn.active {
+  background: var(--key);
+  color: var(--on-key);
+}
+
 .upload-area {
   display: block;
   border-radius: 12px;
@@ -691,7 +716,7 @@ button, input, select { font: inherit; color: inherit; }
         <div id="mvpSummary">MVP 선정 전</div>
       </div>
     </div>
-    <button class="primary-btn" id="openPhotoBtn" type="button">봉사 인증 사진 올리기 · +1p</button>
+    <button class="primary-btn" id="openPhotoBtn" type="button">인증 사진 올리기 (봉사 +1p · 필기 +3p)</button>
   </section>
 
   <div class="admin-strip hidden" id="adminBar">
@@ -716,7 +741,7 @@ button, input, select { font: inherit; color: inherit; }
       <section class="card">
         <div class="sec-head">
           <h2 class="sec-title">포인트 기준</h2>
-          <span class="sec-note">봉사 사진 필수</span>
+          <span class="sec-note">봉사 · 필기 사진</span>
         </div>
         <div class="rule-list">
           <div class="rule-row"><span>해설 1개<span class="rule-sub">성구낭독 제외</span></span><span class="rule-val">+1p</span></div>
@@ -739,12 +764,19 @@ button, input, select { font: inherit; color: inherit; }
   </div>
 </div>
 
-<!-- 봉사 인증 사진 업로드 -->
+<!-- 인증 사진 업로드 (봉사 +1p / 공개강연 필기 +3p) -->
 <div class="backdrop" id="photoModal" role="dialog" aria-modal="true" aria-labelledby="photoModalTitle">
   <div class="sheet">
     <div class="sheet-head">
-      <h2 id="photoModalTitle">봉사 인증 사진 올리기</h2>
+      <h2 id="photoModalTitle">인증 사진 올리기</h2>
       <button class="close-btn" type="button" data-close="photoModal" aria-label="닫기">✕</button>
+    </div>
+    <div class="field">
+      <label>항목 선택</label>
+      <div class="photo-kind-row" role="group" aria-label="인증 항목 선택">
+        <button class="photo-kind-btn active" type="button" data-photo-kind="service" aria-pressed="true">봉사 인증 (+1p)</button>
+        <button class="photo-kind-btn" type="button" data-photo-kind="notes" aria-pressed="false">필기 사인 (+3p)</button>
+      </div>
     </div>
     <div class="field">
       <label for="photoStudent">이름</label>
@@ -754,7 +786,7 @@ button, input, select { font: inherit; color: inherit; }
       <label>인증 사진 (필수)</label>
       <label class="upload-area" for="photoInput">
         <strong id="uploadPrompt">사진 선택 또는 촬영</strong>
-        <small>올리면 본인 포인트 +1p가 자동 반영돼요 · 사진은 관리자만 볼 수 있어요</small>
+        <small id="uploadHint">올리면 본인 포인트 +1p가 자동 반영돼요 · 사진은 관리자만 볼 수 있어요</small>
       </label>
       <input id="photoInput" type="file" accept="image/*" class="hidden" />
       <img id="photoPreview" class="preview-img" alt="선택한 사진 미리보기" />
@@ -1301,8 +1333,44 @@ button, input, select { font: inherit; color: inherit; }
     });
   }
 
+  const PHOTO_KINDS = {
+    service: {
+      delta: 1,
+      title: "봉사 인증",
+      hint: "올리면 본인 포인트 +1p가 자동 반영돼요 · 사진은 관리자만 볼 수 있어요",
+      placeholder: "예: 토요일 오전 봉사",
+      btn: "올리고 +1p 받기"
+    },
+    notes: {
+      delta: 3,
+      title: "공개강연 필기 사인",
+      hint: "올리면 본인 포인트 +3p가 자동 반영돼요 · 사진은 관리자만 볼 수 있어요",
+      placeholder: "예: 일요일 공개강연 필기",
+      btn: "올리고 +3p 받기"
+    }
+  };
+  let selectedPhotoKind = "service";
+
+  function setPhotoKind(kind) {
+    selectedPhotoKind = PHOTO_KINDS[kind] ? kind : "service";
+    const info = PHOTO_KINDS[selectedPhotoKind];
+    document.querySelectorAll("[data-photo-kind]").forEach(b => {
+      const on = b.getAttribute("data-photo-kind") === selectedPhotoKind;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    document.getElementById("uploadHint").textContent = info.hint;
+    document.getElementById("photoNote").placeholder = info.placeholder;
+    document.getElementById("submitPhotoBtn").textContent = info.btn;
+  }
+
+  document.querySelectorAll("[data-photo-kind]").forEach(btn => {
+    btn.addEventListener("click", () => setPhotoKind(btn.getAttribute("data-photo-kind")));
+  });
+
   document.getElementById("openPhotoBtn").addEventListener("click", () => {
     pendingPhotoData = null;
+    setPhotoKind("service");
     document.getElementById("photoInput").value = "";
     document.getElementById("photoPreview").style.display = "none";
     document.getElementById("photoNote").value = "";
@@ -1328,18 +1396,19 @@ button, input, select { font: inherit; color: inherit; }
 
   document.getElementById("submitPhotoBtn").addEventListener("click", async () => {
     if (!pendingPhotoData) { toast("사진을 먼저 올려 주세요"); return; }
+    const info = PHOTO_KINDS[selectedPhotoKind];
     const btn = document.getElementById("submitPhotoBtn");
     btn.disabled = true;
     btn.textContent = "올리는 중...";
     await applyPoints(
       document.getElementById("photoStudent").value,
-      1,
-      "봉사 인증",
+      info.delta,
+      info.title,
       document.getElementById("photoNote").value.trim(),
       pendingPhotoData,
       false
     );
-    btn.textContent = "올리고 +1p 받기";
+    btn.textContent = info.btn;
     pendingPhotoData = null;
     closeModal("photoModal");
   });

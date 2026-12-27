@@ -753,7 +753,7 @@ button, input, select { font: inherit; color: inherit; }
         </div>
       </section>
 
-      <section class="card">
+      <section class="card" id="logCard" hidden>
         <div class="sec-head">
           <h2 class="sec-title">최근 활동</h2>
           <span class="sec-note" id="logCountLabel">0건</span>
@@ -1183,12 +1183,18 @@ button, input, select { font: inherit; color: inherit; }
     sel.innerHTML = ordered.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${s.pts}p)</option>`).join("");
     if (prevVal && ordered.some(s => s.id === prevVal)) sel.value = prevVal;
 
+    const logCard = document.getElementById("logCard");
     const logList = document.getElementById("logList");
-    document.getElementById("logCountLabel").textContent = `${logs.length}건`;
-    logList.innerHTML = "";
-    if (logs.length === 0) {
-      logList.innerHTML = `<div class="empty">아직 인증 기록이 없어요</div>`;
+    if (logCard) logCard.hidden = !isAdmin;
+    if (!isAdmin) {
+      logList.innerHTML = "";
+      document.getElementById("logCountLabel").textContent = "0건";
     } else {
+      document.getElementById("logCountLabel").textContent = `${logs.length}건`;
+      logList.innerHTML = "";
+      if (logs.length === 0) {
+        logList.innerHTML = `<div class="empty">아직 인증 기록이 없어요</div>`;
+      } else {
       logs.forEach(log => {
         const el = document.createElement("div");
         el.className = "log-item";
@@ -1260,6 +1266,7 @@ button, input, select { font: inherit; color: inherit; }
           });
         });
       }
+    }
     }
   }
 
